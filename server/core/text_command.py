@@ -652,6 +652,9 @@ async def act_camera_person(db: Database, entity, norm: str) -> dict | None:
 
     if not _person_question(norm):
         return None
+    if not Config().get("frigate.enabled", True):
+        return {"reply": "Mình chưa thể kiểm tra có người qua đầu thu này.",
+                "action": {"tool": "camera_person", "ok": False}}
 
     cam = entity["name"].lower()
     presets = loads(entity["driver_data"]).get("presets", [])
@@ -945,6 +948,10 @@ async def act_person_history(db: Database, room_id, norm: str, secs: float) -> d
     cam = resolve_camera(db, norm, room_id)
     if not cam:
         return None
+    from server.config import Config
+    if not Config().get("frigate.enabled", True):
+        return {"reply": "Mình chưa thể tra lịch sử phát hiện người từ đầu thu này.",
+                "action": {"tool": "camera_person", "ok": False}}
     fname = loads(cam["driver_data"]).get("frigate") or await frg.sole_camera()
     if not fname:
         return {"reply": "Mình không kết nối được hệ thống ghi hình (Frigate).",

@@ -279,6 +279,8 @@ async def _poll_cameras(app) -> None:
     )
     cameras: dict = {}
     try:
+        if not app.state.cfg.get("frigate.enabled", True):
+            raise ValueError("Frigate disabled")
         base = str(app.state.cfg.get("frigate.base_url", "http://127.0.0.1:5000")).rstrip("/")
         async with httpx.AsyncClient(timeout=3) as client:
             resp = await client.get(f"{base}/api/stats")

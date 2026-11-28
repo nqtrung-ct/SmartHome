@@ -69,6 +69,11 @@ async def _frigate_recording_context(request: Request, entity_id: int) -> tuple[
 
 @router.get("/entities/{entity_id}/recording")
 async def get_camera_recording_mode(request: Request, entity_id: int, _: None = Depends(require_admin)):
+    if not request.app.state.cfg.get("frigate.enabled", True):
+        row = request.app.state.db.one("SELECT id FROM entities WHERE id=? AND entity_type='camera'", (entity_id,))
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy camera")
+        return {"backend": "nvr", "camera": None, "cameras": []}
     config, cameras, camera_name, driver_data = await _frigate_recording_context(request, entity_id)
     modes = []
     camera_configs = config.get("cameras", {})
@@ -105,6 +110,8 @@ async def set_camera_recording_mode(
     import json as _json
     import httpx
 
+    if not request.app.state.cfg.get("frigate.enabled", True):
+        raise HTTPException(status_code=409, detail="Cài đặt ghi hình trên đầu thu NVR hoặc ứng dụng IMOU")
     if not body.motion_enabled and not body.person_enabled:
         raise HTTPException(status_code=400, detail="Bật ít nhất một lựa chọn ghi hình")
     config, cameras, _, driver_data = await _frigate_recording_context(request, entity_id)
@@ -394,6 +401,48 @@ async def display(request: Request, response: Response):
         "solar": solar,
         "updated_at": now_iso(),
     }
+
+
+class CameraWebRTCOffer(BaseModel):
+    token: str
+    type: Literal["offer"]
+    sdp: str
+
+
+@router.post("/display/camera/{entity_id}/webrtc")
+async def display_camera_webrtc(request: Request, entity_id: int, body: CameraWebRTCOffer):
+    """Exchange a WebRTC offer for an authorized camera via local go2rtc."""
+    import json as _json
+    import httpx
+
+    _require_display_entity(request.app, body.token, entity_id)
+    if not body.sdp or len(body.sdp) > 131072:
+        raise HTTPException(status_code=400, detail="WebRTC offer không hợp lệ")
+    row = request.app.state.db.one(
+        """SELECT d.extra FROM entities e JOIN devices d ON d.id=e.device_id
+           WHERE e.id=? AND e.entity_type='camera'""", (entity_id,),
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="Không có camera này")
+    try:
+        extra = _json.loads(row["extra"] or "{}")
+        stream = extra.get("go2rtc_stream", "")
+    except (ValueError, AttributeError):
+        stream = ""
+    if not isinstance(stream, str) or not stream:
+        raise HTTPException(status_code=503, detail="Camera chưa có luồng xem trực tiếp")
+    base = str(request.app.state.cfg.get("camera.go2rtc_url", "http://127.0.0.1:1984")).rstrip("/")
+    try:
+        async with httpx.AsyncClient(timeout=15, trust_env=False) as client:
+            response = await client.post(f"{base}/api/webrtc", params={"src": stream},
+                                         json={"type": body.type, "sdp": body.sdp})
+            response.raise_for_status()
+            answer = response.json()
+        if not isinstance(answer, dict) or answer.get("type") != "answer" or not isinstance(answer.get("sdp"), str):
+            raise ValueError("Invalid WebRTC answer")
+        return {"type": answer["type"], "sdp": answer["sdp"]}
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail="Không kết nối được luồng camera") from exc
 
 
 @router.get("/display/camera/{entity_id}/stream")

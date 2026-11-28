@@ -104,6 +104,16 @@ class FrigateRecordingAdminTests(unittest.IsolatedAsyncioTestCase):
         self.db.close()
         self.tmp.cleanup()
 
+    async def test_nvr_mode_does_not_contact_or_configure_frigate(self):
+        self.app.state.cfg = SimpleNamespace(get=lambda key, default=None: False if key == "frigate.enabled" else default)
+        with patch("httpx.AsyncClient", FakeFrigateClient):
+            result = await get_camera_recording_mode(self.request, 1, None)
+            self.assertEqual(result["backend"], "nvr")
+            with self.assertRaises(HTTPException) as exc:
+                await set_camera_recording_mode(self.request, 1, CameraRecordingModeIn(camera="x", motion_enabled=True), None)
+            self.assertEqual(exc.exception.status_code, 409)
+        self.assertEqual(FakeFrigateClient.calls, [])
+
     async def test_get_maps_camera_by_host_and_returns_retention_mode(self):
         with patch("httpx.AsyncClient", FakeFrigateClient):
             result = await get_camera_recording_mode(self.request, 1, None)

@@ -549,10 +549,13 @@ function stopWebrtc() {
   if (v) v.srcObject = null;
 }
 
-function startWebrtc(video, streamName) {
+function startWebrtc(video, entityId) {
   return new Promise((resolve, reject) => {
     const pc = new RTCPeerConnection();
     camPc = pc;
+    video.muted = true;
+    $("cam-mute").classList.add("hidden");
+    $("cam-mute").textContent = "🔇";
     let settled = false;
     const startupTimer = setTimeout(() => done(false, "hết thời gian kết nối"), 12000);
     const onVideoData = () => {
@@ -567,12 +570,10 @@ function startWebrtc(video, streamName) {
       ok ? resolve() : reject(new Error(why));
     };
     pc.ontrack = (ev) => {
-      video.srcObject = ev.streams[0];
+      if (video.srcObject !== ev.streams[0]) video.srcObject = ev.streams[0];
       // autoplay CÂM luôn được trình duyệt cho phép; tiếng bật qua nút 🔊
-      video.muted = true;
       video.play().catch(() => {});
-      $("cam-mute").classList.remove("hidden");
-      $("cam-mute").textContent = "🔇";
+      if (ev.track.kind === "audio") $("cam-mute").classList.remove("hidden");
     };
     // chỉ tính thành công khi có khung hình thật (loadeddata), không phải lúc có track
     video.addEventListener("loadeddata", onVideoData);
@@ -596,10 +597,10 @@ function startWebrtc(video, streamName) {
             if (pc.iceGatheringState === "complete") { clearTimeout(t); res(); }
           });
         });
-        // go2rtc chạy chung máy server — API webrtc kiểu JSON offer/answer
-        const resp = await fetch(`http://${location.hostname}:1984/api/webrtc?src=${encodeURIComponent(streamName)}`, {
+        // SmartHome kiểm tra quyền camera và chuyển offer đến go2rtc cùng máy.
+        const resp = await fetch(`/api/display/camera/${entityId}/webrtc`, {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ type: "offer", sdp: pc.localDescription.sdp }),
+          body: JSON.stringify({ token: unlock.token, type: "offer", sdp: pc.localDescription.sdp }),
         });
         if (!resp.ok) throw new Error("webrtc " + resp.status);
         const answer = await resp.json();
@@ -661,7 +662,7 @@ function camAttempt() {
     img.src = "";
     video.classList.remove("hidden");
     img.classList.add("hidden");
-    startWebrtc(video, cur.stream).then(
+    startWebrtc(video, id).then(
       () => {
         if (generation !== camGeneration) return;
         err.classList.add("hidden");

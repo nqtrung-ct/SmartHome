@@ -27,10 +27,9 @@ print -u2 "SmartHome launch: root valid"
 mkdir -p "$PROJECT_ROOT/Logs"
 exec >> "$PROJECT_ROOT/Logs/server.log" 2>> "$PROJECT_ROOT/Logs/server.err.log"
 
-# OrbStack is a GUI application, so launchd cannot start it as a Docker daemon.
-# Starting it here is harmless when it is already running.
-if (( $+commands[open] )); then
-  open -gj -a OrbStack >/dev/null 2>&1 || true
+# Start OrbStack without opening its window only when Docker is unavailable.
+if ! docker info >/dev/null 2>&1; then
+  "$HOME/.orbstack/bin/orb" start >/dev/null 2>&1 || true
 fi
 
 # Wait for OrbStack's Docker socket after login/reboot. Exiting makes launchd

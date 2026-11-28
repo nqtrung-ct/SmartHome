@@ -73,6 +73,20 @@
   </div>
 </div>
 
+<div id="recordings-modal" class="overlay hidden">
+  <div class="card modal-card">
+    <h2 id="recordings-title">📼 Xem lại camera</h2>
+    <label>Ngày ghi <input type="date" id="recordings-day"></label>
+    <div class="row"><button id="recordings-search">Tìm bản ghi</button></div>
+    <p id="recordings-status" class="small muted"></p>
+    <select id="recordings-list" size="8" style="width:100%"></select>
+    <div class="row" style="margin:8px 0"><button id="recordings-play" class="primary">▶ Xem đoạn đã chọn</button></div>
+    <video id="recordings-video" controls playsinline style="width:100%;background:#000"></video>
+    <p class="small muted">Chọn một đoạn để phát. Có thể tua trong phần đã tải; chọn đoạn khác để xem thời điểm khác.</p>
+    <div class="row" style="justify-content:flex-end"><button id="recordings-close">Đóng</button></div>
+  </div>
+</div>
+
 <div id="ptz-modal" class="overlay hidden">
   <div class="card modal-card">
     <h2>🎯 Góc quay camera</h2>
@@ -126,6 +140,7 @@
       <select id="e-room"></select>
     </label>
     <div id="e-hw" class="small muted" style="margin:4px 0 10px"></div>
+    <p id="e-record-nvr" class="small muted hidden">Ghi hình do đầu thu NVR quản lý. Đổi chế độ ghi trên đầu thu hoặc ứng dụng IMOU.</p>
     <div id="e-record-wrap" class="hidden" style="border-top:1px solid var(--border,#444);margin-top:10px;padding-top:8px">
       <h3 style="margin:4px 0 8px">Ghi hình Frigate</h3>
       <label>Camera Frigate
@@ -198,6 +213,6 @@
   <section id="tab-settings" class="tab hidden"></section>
 </main>
 
-<script src="app.js?v=assistant-ollama-2"></script>
+<script src="app.js?v=nvr-playback-1"></script>
 </body>
 </html>

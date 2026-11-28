@@ -1,5 +1,28 @@
 # Mac Apple Silicon + OrbStack
 
+## NVR IMOU và go2rtc độc lập
+
+Triển khai ngày 28/11/2026 dùng NVR `192.168.1.39` thay Frigate ghi hình.
+
+Admin → Thiết bị → 📼 tìm bản ghi theo từng ngày và phát qua máy chủ.
+`nvr.go2rtc_config` trỏ tới cấu hình go2rtc bảo mật nêu bên dưới, dùng để
+ánh xạ camera sang kênh NVR và lấy thông tin kết nối. FFmpeg phải có libx264,
+AAC; trình duyệt cần hỗ trợ MediaSource H.264/AAC. Việc tìm theo từng ngày
+tránh kết quả thiếu khi truy vấn NVR qua ranh giới ngày.
+go2rtc chạy bằng binary trong image Frigate hiện có, không chạy ứng dụng Frigate;
+`nvr-go2rtc-launch.sh` và launch agent `dev.smarthome.nvr-go2rtc` tự khởi động
+container `smarthome-go2rtc`. Cấu hình chứa mật khẩu ở
+`~/Library/SmartHome/nvr-go2rtc.yml` (chỉ chủ tài khoản đọc/ghi), không commit.
+`setup-nvr-go2rtc.py` đọc JSON chứa `user` và `password` từ stdin, tránh đưa
+thông tin đăng nhập vào dòng lệnh. Các kênh hiện tại: 4 phòng khách, 5 bếp,
+6 phòng sinh hoạt. Nếu đổi cách kết nối camera với đầu thu, phải xác minh lại.
+
+Luồng chính HEVC được chuyển thành H.264 720p và Opus để phát trên màn hình;
+camera vẫn được điều khiển PTZ và phát loa trực tiếp. `frigate.enabled: false`
+chuyển giao diện ghi hình sang hướng dẫn quản lý trên NVR; MQTT đang tắt. Tính
+năng hỏi người và lịch sử phát hiện người chưa có nguồn thay thế đã kiểm chứng.
+Giữ bản ghi cũ và bản sao cấu hình trước chuyển đổi để khôi phục khi cần.
+
 Các file trong thư mục này là mẫu triển khai không chứa tài khoản camera.
 Database, model, video và cấu hình có mật khẩu vẫn nằm trong `data/` hoặc
 `/Volumes/Camera/frigate`, được Git bỏ qua.

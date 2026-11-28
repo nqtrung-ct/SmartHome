@@ -779,6 +779,98 @@ async function tvApp(app) {
   setTimeout(tvRefresh, 2500);
 }
 
+let recordingEntity = null;
+let recordingAbort = null;
+let recordingUrl = null;
+function stopRecording() {
+  if (recordingAbort) recordingAbort.abort();
+  recordingAbort = null;
+  const video = $("#recordings-video");
+  video.pause();
+  video.removeAttribute("src");
+  video.load();
+  if (recordingUrl) URL.revokeObjectURL(recordingUrl);
+  recordingUrl = null;
+}
+window.openRecordings = (id) => {
+  stopRecording();
+  recordingEntity = id;
+  const entity = devicesCache.flatMap((d) => d.entities).find((e) => e.id === id);
+  $("#recordings-title").textContent = `📼 Xem lại ${entity?.name || "camera"}`;
+  const today = new Date();
+  $("#recordings-day").value = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, "0"), String(today.getDate()).padStart(2, "0")].join("-");
+  $("#recordings-list").replaceChildren();
+  $("#recordings-modal").classList.remove("hidden");
+  searchRecordings();
+};
+async function searchRecordings() {
+  stopRecording();
+  const id = recordingEntity, day = $("#recordings-day").value;
+  const list = $("#recordings-list");
+  list.replaceChildren();
+  $("#recordings-status").textContent = "Đang tìm bản ghi…";
+  try {
+    const result = await api(`/entities/${id}/nvr-recordings?day=${encodeURIComponent(day)}`);
+    if (id !== recordingEntity || day !== $("#recordings-day").value) return;
+    for (const item of result.items) list.add(new Option(`${item.start} → ${item.end}`, item.id));
+    $("#recordings-status").textContent = result.items.length
+      ? `${result.items.length} đoạn ghi${result.truncated ? " (danh sách đã giới hạn)" : ""}. Chọn đoạn cần xem.`
+      : "Không tìm thấy bản ghi trong ngày này.";
+  } catch (err) { $("#recordings-status").textContent = `Không tìm được bản ghi: ${err.message}`; }
+}
+$("#recordings-search").onclick = searchRecordings;
+$("#recordings-close").onclick = () => {
+  recordingEntity = null;
+  stopRecording();
+  $("#recordings-modal").classList.add("hidden");
+};
+$("#recordings-play").onclick = async () => {
+  const id = recordingEntity, record = $("#recordings-list").value;
+  if (!record) { toast("Hãy chọn đoạn ghi"); return; }
+  stopRecording();
+  const controller = recordingAbort = new AbortController();
+  const video = $("#recordings-video");
+  const mime = 'video/mp4; codecs="avc1.42E01F, mp4a.40.2"';
+  if (!window.MediaSource || !MediaSource.isTypeSupported(mime)) {
+    $("#recordings-status").textContent = "Trình duyệt không hỗ trợ phát lại định dạng này.";
+    return;
+  }
+  try {
+    $("#recordings-status").textContent = "Đang mở bản ghi…";
+    const media = new MediaSource();
+    recordingUrl = URL.createObjectURL(media);
+    video.src = recordingUrl;
+    await new Promise((resolve, reject) => {
+      media.addEventListener("sourceopen", resolve, { once: true });
+      controller.signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+    });
+    const buffer = media.addSourceBuffer(mime);
+    const response = await fetch(`/api/entities/${id}/nvr-recordings/${encodeURIComponent(record)}/video`, {
+      headers: { Authorization: `Bearer ${token}` }, signal: controller.signal,
+    });
+    if (!response.ok || !response.body) throw new Error(`Máy chủ trả về ${response.status}`);
+    const reader = response.body.getReader();
+    let started = false;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      await new Promise((resolve, reject) => {
+        const cleanup = () => { buffer.removeEventListener("updateend", onDone); buffer.removeEventListener("error", onError); };
+        const onDone = () => { cleanup(); resolve(); };
+        const onError = () => { cleanup(); reject(new Error("Không giải mã được video")); };
+        buffer.addEventListener("updateend", onDone);
+        buffer.addEventListener("error", onError);
+        buffer.appendBuffer(value);
+      });
+      if (!started) { started = true; video.play().catch(() => {}); $("#recordings-status").textContent = "Đang phát bản ghi."; }
+    }
+    if (!started) throw new Error("Đầu thu không trả về video");
+    if (media.readyState === "open") media.endOfStream();
+  } catch (err) {
+    if (err.name !== "AbortError") $("#recordings-status").textContent = `Không phát được bản ghi: ${err.message}`;
+  }
+};
+
 async function renderDevices() {
   const el = $("#tab-devices");
   el.innerHTML = `<div class="card muted">Đang tải thiết bị…</div>`;
@@ -824,6 +916,8 @@ async function renderDevices() {
       ? ` · <b>${meter}</b>` : "";
     const ptzBtn = e.entity_type === "camera"
       ? `<button class="small-btn" onclick="openPtzModal(${e.id})" title="Góc quay camera">🎯</button>` : "";
+    const recordingBtn = e.entity_type === "camera"
+      ? `<button class="small-btn" onclick="openRecordings(${e.id})" title="Xem lại bản ghi">📼</button>` : "";
     const tvBtn = d.driver === "androidtv"
       ? `<button class="small-btn" onclick="openTvModal(${e.id})" title="Điều khiển TV">📺</button>` : "";
     return `<div class="entity">
@@ -833,6 +927,7 @@ async function renderDevices() {
         </div>
         <div class="row">
           ${ptzBtn}
+          ${recordingBtn}
           ${tvBtn}
           <button class="small-btn" onclick="openEditModal(${e.id})" title="Sửa tên, phòng, thiết bị con">✏️</button>
           <button class="small-btn danger" onclick="delEntity(${e.id})">✕</button>
@@ -1001,12 +1096,17 @@ window.openEditModal = async (entityId) => {
   $("#e-alias").value = e.aliases || "";
   $("#e-hw").textContent = `Thiết bị gốc: ${d.name}${d.host ? " · " + d.host : ""}`;
   const recordWrap = $("#e-record-wrap");
+  $("#e-record-nvr").classList.add("hidden");
   recordWrap.classList.toggle("hidden", e.entity_type !== "camera");
   if (e.entity_type === "camera") {
     const cameraSelect = $("#e-record-camera");
     cameraSelect.innerHTML = `<option>Đang tải…</option>`;
     try {
       const settings = await api(`/entities/${e.id}/recording`);
+      if (settings.backend === "nvr") {
+        recordWrap.classList.add("hidden");
+        $("#e-record-nvr").classList.remove("hidden");
+      } else {
       editCtx.recordingCameras = Object.fromEntries(settings.cameras.map((c) => [c.name, c]));
       cameraSelect.innerHTML = settings.cameras.map((c) =>
         `<option value="${esc(c.name)}">${esc(c.name)}</option>`).join("");
@@ -1020,6 +1120,7 @@ window.openEditModal = async (entityId) => {
       $("#e-record-person-label").title = selected?.person_tracked
         ? "" : "Bật theo dõi person trong cấu hình Frigate trước";
       updateRecordingInfo();
+      }
     } catch (err) {
       cameraSelect.innerHTML = `<option value="">Không tải được</option>`;
       toast("Không tải được cài đặt ghi hình Frigate: " + err.message);

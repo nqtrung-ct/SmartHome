@@ -18,7 +18,7 @@ services:
       - /Volumes/Data/frigate-return/config:/config
       - /Volumes/Data/frigate-return/db:/frigate-db
       - type: bind
-        source: /Volumes/SHARE/Backup/Camera
+        source: /Volumes/Camera/frigate/media
         target: /media/frigate
         bind:
           create_host_path: false
