@@ -54,7 +54,7 @@ class DisplayRoleTests(unittest.TestCase):
 
     def test_webrtc_proxy_checks_room_and_uses_registered_stream(self):
         self.db.execute("UPDATE entities SET entity_type='camera' WHERE id IN (1, 2)")
-        self.db.execute("UPDATE devices SET extra=? WHERE id=1", ('{"go2rtc_stream":"living"}',))
+        self.db.execute("UPDATE devices SET extra=? WHERE id=1", ('{"go2rtc_stream":"living","webrtc_transport":"tcp"}',))
         self.app.state.display_tokens['floor'] = {'role': 'floor1'}
         self.app.state.display_tokens['admin'] = {'role': 'admin'}
         calls = []
@@ -71,15 +71,19 @@ class DisplayRoleTests(unittest.TestCase):
         with patch('httpx.AsyncClient', Client):
             offer = CameraWebRTCOffer(token='floor', type='offer', sdp='request')
             answer = asyncio.run(display_camera_webrtc(self.request(), 1, offer))
-            self.assertEqual(answer, {'type': 'answer', 'sdp': 'response'})
+            self.assertEqual(answer, {'type': 'answer', 'sdp': 'response', 'prefer_tcp': True})
             self.assertEqual(calls[0][1]['params'], {'src': 'living'})
+            self.db.execute("UPDATE devices SET extra=? WHERE id=1", ('{"go2rtc_stream":"living"}',))
+            self.assertTrue(asyncio.run(display_camera_webrtc(self.request(), 1, offer))['prefer_tcp'])
+            self.db.execute("UPDATE devices SET extra=? WHERE id=1", ('{"go2rtc_stream":"living","webrtc_transport":"udp"}',))
+            self.assertFalse(asyncio.run(display_camera_webrtc(self.request(), 1, offer))['prefer_tcp'])
             with self.assertRaises(HTTPException) as error:
                 asyncio.run(display_camera_webrtc(self.request(), 2, offer))
             self.assertEqual(error.exception.status_code, 403)
             with self.assertRaises(HTTPException) as error:
                 asyncio.run(display_camera_webrtc(self.request(), 1, CameraWebRTCOffer(token='bad', type='offer', sdp='request')))
             self.assertEqual(error.exception.status_code, 401)
-        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(calls), 3)
 
 
 if __name__ == "__main__":

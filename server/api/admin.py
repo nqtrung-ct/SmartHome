@@ -440,7 +440,8 @@ async def display_camera_webrtc(request: Request, entity_id: int, body: CameraWe
             answer = response.json()
         if not isinstance(answer, dict) or answer.get("type") != "answer" or not isinstance(answer.get("sdp"), str):
             raise ValueError("Invalid WebRTC answer")
-        return {"type": answer["type"], "sdp": answer["sdp"]}
+        return {"type": answer["type"], "sdp": answer["sdp"],
+                "prefer_tcp": extra.get("webrtc_transport", "tcp") == "tcp"}
     except (httpx.HTTPError, ValueError) as exc:
         raise HTTPException(status_code=503, detail="Không kết nối được luồng camera") from exc
 

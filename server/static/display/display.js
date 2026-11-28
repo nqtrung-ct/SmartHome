@@ -549,14 +549,14 @@ function stopWebrtc() {
   if (v) v.srcObject = null;
 }
 
-function startWebrtc(video, entityId) {
+function startWebrtc(video, entityId, allowUdp = false) {
   return new Promise((resolve, reject) => {
     const pc = new RTCPeerConnection();
     camPc = pc;
     video.muted = true;
     $("cam-mute").classList.add("hidden");
     $("cam-mute").textContent = "🔇";
-    let settled = false;
+    let settled = false, preferTcp = false;
     const startupTimer = setTimeout(() => done(false, "hết thời gian kết nối"), 12000);
     const onVideoData = () => {
       if (video.videoWidth > 0 && video.videoHeight > 0) done(true);
@@ -567,7 +567,12 @@ function startWebrtc(video, entityId) {
       clearTimeout(startupTimer);
       video.removeEventListener("loadeddata", onVideoData);
       video.removeEventListener("resize", onVideoData);
-      ok ? resolve() : reject(new Error(why));
+      if (ok) resolve();
+      else {
+        const error = new Error(why);
+        error.tryUdp = preferTcp && !allowUdp;
+        reject(error);
+      }
     };
     pc.ontrack = (ev) => {
       if (video.srcObject !== ev.streams[0]) video.srcObject = ev.streams[0];
@@ -604,6 +609,14 @@ function startWebrtc(video, entityId) {
         });
         if (!resp.ok) throw new Error("webrtc " + resp.status);
         const answer = await resp.json();
+        preferTcp = answer.prefer_tcp === true;
+        if (preferTcp && !allowUdp) {
+          const lines = answer.sdp.split(/\r?\n/);
+          const hasTcp = lines.some((line) => line.startsWith("a=candidate:") && / tcp /i.test(line));
+          if (hasTcp) answer.sdp = lines.filter((line) =>
+            !line.startsWith("a=candidate:") || / tcp /i.test(line)).join("\r\n");
+          else preferTcp = false;
+        }
         await pc.setRemoteDescription(answer);
       } catch (err) { done(false, err.message); }
     })();
@@ -662,7 +675,12 @@ function camAttempt() {
     img.src = "";
     video.classList.remove("hidden");
     img.classList.add("hidden");
-    startWebrtc(video, id).then(
+    const connect = (allowUdp = false) => startWebrtc(video, id, allowUdp).catch((error) => {
+      if (generation !== camGeneration || !error.tryUdp) throw error;
+      stopWebrtc();
+      return connect(true);
+    });
+    connect().then(
       () => {
         if (generation !== camGeneration) return;
         err.classList.add("hidden");

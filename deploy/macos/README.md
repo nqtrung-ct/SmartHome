@@ -9,6 +9,10 @@ Admin → Thiết bị → 📼 tìm bản ghi theo từng ngày và phát qua m
 ánh xạ camera sang kênh NVR và lấy thông tin kết nối. FFmpeg phải có libx264,
 AAC; trình duyệt cần hỗ trợ MediaSource H.264/AAC. Việc tìm theo từng ngày
 tránh kết quả thiếu khi truy vấn NVR qua ranh giới ngày.
+
+Xem trực tiếp camera mặc định ưu tiên WebRTC qua TCP; nếu không kết nối được
+TCP, giao diện thử lại bằng UDP. Để ưu tiên UDP cho một camera cụ thể có thể
+đặt `devices.extra.webrtc_transport: "udp"`. Cài đặt này không thay đổi dữ liệu NVR.
 go2rtc chạy bằng binary trong image Frigate hiện có, không chạy ứng dụng Frigate;
 `nvr-go2rtc-launch.sh` và launch agent `dev.smarthome.nvr-go2rtc` tự khởi động
 container `smarthome-go2rtc`. Cấu hình chứa mật khẩu ở
